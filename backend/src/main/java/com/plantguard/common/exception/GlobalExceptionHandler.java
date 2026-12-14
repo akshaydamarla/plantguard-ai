@@ -120,6 +120,14 @@ public class GlobalExceptionHandler {
         );
     }
 
+    @ExceptionHandler(AIServiceException.class)
+    public ResponseEntity<ApiResponse<Void>> handleAiServiceException(
+        AIServiceException ex,
+        HttpServletRequest request
+    ) {
+        return buildError(ex.getStatus(), "AI_SERVICE_ERROR", ex.getMessage(), Map.of(), request);
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiResponse<Void>> handleUnexpectedError(
         Exception ex,
