@@ -22,3 +22,7 @@ frontend/build/
 # OS / Misc
 .DS_Store
 Thumbs.db
+.metadata/
+backend/.classpath
+backend/.project
+backend/.settings/
