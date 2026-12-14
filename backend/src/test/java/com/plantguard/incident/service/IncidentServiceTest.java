@@ -28,6 +28,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
@@ -40,6 +41,7 @@ class IncidentServiceTest {
     @Mock private ProductionLineRepository productionLineRepository;
     @Mock private MachineRepository machineRepository;
     @Mock private PlantRepository plantRepository;
+    @Mock private ApplicationEventPublisher eventPublisher;
 
     @InjectMocks
     private IncidentService incidentService;

@@ -7,13 +7,17 @@ import com.plantguard.incident.entity.AlertStatus;
 import com.plantguard.incident.entity.RiskAlert;
 import com.plantguard.incident.repository.RiskAlertRepository;
 import com.plantguard.plant.repository.PlantRepository;
+import com.plantguard.realtime.PlantEventType;
+import com.plantguard.realtime.PlantRealtimeEvent;
 import com.plantguard.risk.entity.RiskAssessment;
 import com.plantguard.risk.entity.RiskSeverity;
 import com.plantguard.risk.repository.RiskAssessmentRepository;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,15 +31,18 @@ public class RiskAlertService {
     private final RiskAlertRepository riskAlertRepository;
     private final RiskAssessmentRepository riskAssessmentRepository;
     private final PlantRepository plantRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     public RiskAlertService(
         RiskAlertRepository riskAlertRepository,
         RiskAssessmentRepository riskAssessmentRepository,
-        PlantRepository plantRepository
+        PlantRepository plantRepository,
+        ApplicationEventPublisher eventPublisher
     ) {
         this.riskAlertRepository = riskAlertRepository;
         this.riskAssessmentRepository = riskAssessmentRepository;
         this.plantRepository = plantRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -63,7 +70,16 @@ public class RiskAlertService {
             priorityScore,
             headline
         );
-        return RiskAlertResponse.from(riskAlertRepository.save(alert));
+        RiskAlert saved = riskAlertRepository.save(alert);
+        eventPublisher.publishEvent(PlantRealtimeEvent.of(
+            PlantEventType.ALERT_CREATED,
+            saved.getPlant().getId(),
+            saved.getId(),
+            saved.getSeverity().name(),
+            saved.getHeadline(),
+            Map.of("status", saved.getStatus().name(), "riskType", saved.getRiskType().name())
+        ));
+        return RiskAlertResponse.from(saved);
     }
 
     public List<RiskAlertResponse> getAlerts(UUID plantId, AlertStatus status) {
@@ -91,7 +107,16 @@ public class RiskAlertService {
             throw new InvalidRequestException("Cannot reopen a MITIGATED alert");
         }
         alert.setStatus(newStatus);
-        return RiskAlertResponse.from(riskAlertRepository.save(alert));
+        RiskAlert saved = riskAlertRepository.save(alert);
+        eventPublisher.publishEvent(PlantRealtimeEvent.of(
+            PlantEventType.ALERT_CREATED,
+            saved.getPlant().getId(),
+            saved.getId(),
+            saved.getSeverity().name(),
+            saved.getHeadline(),
+            Map.of("status", saved.getStatus().name(), "riskType", saved.getRiskType().name())
+        ));
+        return RiskAlertResponse.from(saved);
     }
 
     private RiskAlert findAlert(UUID id) {

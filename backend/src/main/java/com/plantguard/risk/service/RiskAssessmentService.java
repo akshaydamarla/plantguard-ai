@@ -20,6 +20,8 @@ import com.plantguard.production.entity.ProductionOrder;
 import com.plantguard.production.entity.ProductionOrderStatus;
 import com.plantguard.production.repository.ProductionLineRepository;
 import com.plantguard.production.repository.ProductionOrderRepository;
+import com.plantguard.realtime.PlantEventType;
+import com.plantguard.realtime.PlantRealtimeEvent;
 import com.plantguard.risk.dto.PlantRiskSummaryResponse;
 import com.plantguard.risk.dto.RiskAssessmentResponse;
 import com.plantguard.risk.entity.RiskAssessment;
@@ -32,7 +34,9 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -61,6 +65,7 @@ public class RiskAssessmentService {
     private final QualityInspectionRepository qualityInspectionRepository;
     private final ShiftRepository shiftRepository;
     private final ShiftAssignmentRepository shiftAssignmentRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     public RiskAssessmentService(
         RiskScoringEngine scoringEngine,
@@ -73,7 +78,8 @@ public class RiskAssessmentService {
         InventoryItemRepository inventoryItemRepository,
         QualityInspectionRepository qualityInspectionRepository,
         ShiftRepository shiftRepository,
-        ShiftAssignmentRepository shiftAssignmentRepository
+        ShiftAssignmentRepository shiftAssignmentRepository,
+        ApplicationEventPublisher eventPublisher
     ) {
         this.scoringEngine = scoringEngine;
         this.riskAssessmentRepository = riskAssessmentRepository;
@@ -86,6 +92,7 @@ public class RiskAssessmentService {
         this.qualityInspectionRepository = qualityInspectionRepository;
         this.shiftRepository = shiftRepository;
         this.shiftAssignmentRepository = shiftAssignmentRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -255,6 +262,17 @@ public class RiskAssessmentService {
             assessment.addFactor(new RiskFactor(f.category(), f.points(), f.description(), f.metricValue()));
         }
 
-        return RiskAssessmentResponse.from(riskAssessmentRepository.save(assessment));
+        RiskAssessment saved = riskAssessmentRepository.save(assessment);
+        if (saved.getSeverity() == RiskSeverity.HIGH || saved.getSeverity() == RiskSeverity.CRITICAL) {
+            eventPublisher.publishEvent(PlantRealtimeEvent.of(
+                PlantEventType.HIGH_RISK_DETECTED,
+                plant.getId(),
+                saved.getId(),
+                saved.getSeverity().name(),
+                "High risk detected on line " + line.getCode() + " (score " + saved.getRiskScore() + ")",
+                Map.of("riskScore", saved.getRiskScore(), "primaryRiskType", saved.getPrimaryRiskType().name())
+            ));
+        }
+        return RiskAssessmentResponse.from(saved);
     }
 }

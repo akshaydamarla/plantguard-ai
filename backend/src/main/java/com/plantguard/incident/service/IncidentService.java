@@ -27,9 +27,13 @@ import com.plantguard.machine.repository.MachineRepository;
 import com.plantguard.plant.repository.PlantRepository;
 import com.plantguard.production.entity.ProductionLine;
 import com.plantguard.production.repository.ProductionLineRepository;
+import com.plantguard.realtime.PlantEventType;
+import com.plantguard.realtime.PlantRealtimeEvent;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -48,6 +52,7 @@ public class IncidentService {
     private final ProductionLineRepository productionLineRepository;
     private final MachineRepository machineRepository;
     private final PlantRepository plantRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     public IncidentService(
         IncidentRepository incidentRepository,
@@ -56,7 +61,8 @@ public class IncidentService {
         RiskAlertRepository riskAlertRepository,
         ProductionLineRepository productionLineRepository,
         MachineRepository machineRepository,
-        PlantRepository plantRepository
+        PlantRepository plantRepository,
+        ApplicationEventPublisher eventPublisher
     ) {
         this.incidentRepository = incidentRepository;
         this.mitigationActionRepository = mitigationActionRepository;
@@ -65,6 +71,7 @@ public class IncidentService {
         this.productionLineRepository = productionLineRepository;
         this.machineRepository = machineRepository;
         this.plantRepository = plantRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -108,6 +115,14 @@ public class IncidentService {
             ? "SYSTEM"
             : request.reportedBy().trim();
         recordHistory(incident, null, IncidentStatus.DETECTED.name(), actor, "INCIDENT_DETECTED", incident.getTitle());
+        eventPublisher.publishEvent(PlantRealtimeEvent.of(
+            PlantEventType.INCIDENT_CREATED,
+            incident.getPlant().getId(),
+            incident.getId(),
+            incident.getSeverity().name(),
+            incident.getTitle(),
+            Map.of("status", incident.getStatus().name())
+        ));
         return IncidentResponse.from(incident);
     }
 
@@ -151,6 +166,7 @@ public class IncidentService {
             "INCIDENT_TRIAGED",
             saved.getInvestigationNotes()
         );
+        publishStatusChange(saved);
         return IncidentResponse.from(saved);
     }
 
@@ -221,6 +237,7 @@ public class IncidentService {
                 "MITIGATION_APPROVED",
                 request.notes()
             );
+            publishStatusChange(saved);
             return IncidentResponse.from(saved);
         } else {
             recordHistory(
@@ -264,6 +281,7 @@ public class IncidentService {
             "INCIDENT_RESOLVED",
             saved.getResolutionNotes()
         );
+        publishStatusChange(saved);
         return IncidentResponse.from(saved);
     }
 
@@ -319,5 +337,16 @@ public class IncidentService {
         String notes
     ) {
         incidentHistoryRepository.save(new IncidentHistory(incident, fromStatus, toStatus, actor, eventType, notes));
+    }
+
+    private void publishStatusChange(Incident incident) {
+        eventPublisher.publishEvent(PlantRealtimeEvent.of(
+            PlantEventType.INCIDENT_STATUS_CHANGED,
+            incident.getPlant().getId(),
+            incident.getId(),
+            incident.getSeverity().name(),
+            "Incident " + incident.getTitle() + " transitioned to " + incident.getStatus(),
+            Map.of("status", incident.getStatus().name())
+        ));
     }
 }

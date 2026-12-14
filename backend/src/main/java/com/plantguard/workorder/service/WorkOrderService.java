@@ -5,6 +5,8 @@ import com.plantguard.common.exception.InvalidRequestException;
 import com.plantguard.common.exception.ResourceNotFoundException;
 import com.plantguard.incident.entity.Incident;
 import com.plantguard.incident.repository.IncidentRepository;
+import com.plantguard.realtime.PlantEventType;
+import com.plantguard.realtime.PlantRealtimeEvent;
 import com.plantguard.workorder.dto.CompleteWorkOrderRequest;
 import com.plantguard.workorder.dto.CreateWorkOrderRequest;
 import com.plantguard.workorder.dto.WorkOrderApprovalRequest;
@@ -14,7 +16,9 @@ import com.plantguard.workorder.entity.WorkOrderStatus;
 import com.plantguard.workorder.repository.WorkOrderRepository;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,10 +31,16 @@ public class WorkOrderService {
 
     private final WorkOrderRepository workOrderRepository;
     private final IncidentRepository incidentRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public WorkOrderService(WorkOrderRepository workOrderRepository, IncidentRepository incidentRepository) {
+    public WorkOrderService(
+        WorkOrderRepository workOrderRepository,
+        IncidentRepository incidentRepository,
+        ApplicationEventPublisher eventPublisher
+    ) {
         this.workOrderRepository = workOrderRepository;
         this.incidentRepository = incidentRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Transactional
@@ -52,7 +62,9 @@ public class WorkOrderService {
             request.instructions().trim(),
             request.assignedTo() == null ? null : request.assignedTo().trim()
         );
-        return WorkOrderResponse.from(workOrderRepository.save(order));
+        WorkOrder saved = workOrderRepository.save(order);
+        publishWorkOrderEvent(saved);
+        return WorkOrderResponse.from(saved);
     }
 
     @Transactional
@@ -68,7 +80,9 @@ public class WorkOrderService {
         order.setStatus(Boolean.TRUE.equals(request.approved())
             ? WorkOrderStatus.APPROVED
             : WorkOrderStatus.REJECTED);
-        return WorkOrderResponse.from(workOrderRepository.save(order));
+        WorkOrder saved = workOrderRepository.save(order);
+        publishWorkOrderEvent(saved);
+        return WorkOrderResponse.from(saved);
     }
 
     @Transactional
@@ -81,7 +95,9 @@ public class WorkOrderService {
         }
         order.setStatus(WorkOrderStatus.IN_PROGRESS);
         order.setStartedAt(Instant.now());
-        return WorkOrderResponse.from(workOrderRepository.save(order));
+        WorkOrder saved = workOrderRepository.save(order);
+        publishWorkOrderEvent(saved);
+        return WorkOrderResponse.from(saved);
     }
 
     @Transactional
@@ -95,7 +111,20 @@ public class WorkOrderService {
         order.setStatus(WorkOrderStatus.COMPLETED);
         order.setCompletedAt(Instant.now());
         order.setCompletionNotes(request.completionNotes().trim());
-        return WorkOrderResponse.from(workOrderRepository.save(order));
+        WorkOrder saved = workOrderRepository.save(order);
+        publishWorkOrderEvent(saved);
+        return WorkOrderResponse.from(saved);
+    }
+
+    private void publishWorkOrderEvent(WorkOrder order) {
+        eventPublisher.publishEvent(PlantRealtimeEvent.of(
+            PlantEventType.WORK_ORDER_UPDATED,
+            order.getPlant().getId(),
+            order.getId(),
+            order.getIncident().getSeverity().name(),
+            "Work order " + order.getOrderCode() + " is " + order.getStatus(),
+            Map.of("status", order.getStatus().name(), "orderCode", order.getOrderCode())
+        ));
     }
 
     public List<WorkOrderResponse> getWorkOrders(UUID incidentId, WorkOrderStatus status) {
