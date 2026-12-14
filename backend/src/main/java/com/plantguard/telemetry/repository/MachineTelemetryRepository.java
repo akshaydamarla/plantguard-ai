@@ -13,6 +13,8 @@ import org.springframework.data.jpa.repository.JpaRepository;
  */
 public interface MachineTelemetryRepository extends JpaRepository<MachineTelemetry, UUID> {
 
+    boolean existsByMachineIdAndRecordedAt(UUID machineId, Instant recordedAt);
+
     Optional<MachineTelemetry> findFirstByMachineIdOrderByRecordedAtDesc(UUID machineId);
 
     List<MachineTelemetry> findByMachineIdOrderByRecordedAtDesc(UUID machineId, Pageable pageable);
