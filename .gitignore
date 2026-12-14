@@ -16,6 +16,8 @@ frontend/build/
 # Secrets & Environment Variables
 .env
 .env.*
+!.env.example
+!frontend/.env.example
 **/application-local.yml
 **/application-local.properties
 
