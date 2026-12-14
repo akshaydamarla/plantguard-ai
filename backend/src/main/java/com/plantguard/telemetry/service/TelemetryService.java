@@ -8,12 +8,7 @@ import com.plantguard.machine.repository.MachineRepository;
 import com.plantguard.telemetry.dto.TelemetryIngestionRequest;
 import com.plantguard.telemetry.dto.TelemetryResponse;
 import com.plantguard.telemetry.entity.MachineTelemetry;
-import com.plantguard.telemetry.entity.TelemetryQualityStatus;
-import com.plantguard.telemetry.entity.TelemetrySourceType;
 import com.plantguard.telemetry.repository.MachineTelemetryRepository;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -36,20 +31,20 @@ public class TelemetryService {
 
     private final MachineTelemetryRepository machineTelemetryRepository;
     private final MachineRepository machineRepository;
+    private final TelemetryNormalizationService telemetryNormalizationService;
 
     public TelemetryService(
         MachineTelemetryRepository machineTelemetryRepository,
-        MachineRepository machineRepository
+        MachineRepository machineRepository,
+        TelemetryNormalizationService telemetryNormalizationService
     ) {
         this.machineTelemetryRepository = machineTelemetryRepository;
         this.machineRepository = machineRepository;
+        this.telemetryNormalizationService = telemetryNormalizationService;
     }
 
     /**
-     * Ingests a machine telemetry reading after structural validation and scale normalization.
-     *
-     * <p>Assigning {@link TelemetryQualityStatus#VALID} indicates that ingestion validation succeeded,
-     * not that the machine is operating within normal physical bounds.</p>
+     * Ingests a machine telemetry reading after structural validation and normalization.
      */
     @Transactional
     public TelemetryResponse ingestTelemetry(TelemetryIngestionRequest request) {
@@ -67,19 +62,7 @@ public class TelemetryService {
             );
         }
 
-        MachineTelemetry telemetry = new MachineTelemetry(machine, request.recordedAt());
-        telemetry.setTemperatureC(normalizeScale(request.temperatureC(), 2));
-        telemetry.setVibrationMmS(normalizeScale(request.vibrationMmS(), 3));
-        telemetry.setPressureBar(normalizeScale(request.pressureBar(), 2));
-        telemetry.setMotorCurrentA(normalizeScale(request.motorCurrentA(), 2));
-        telemetry.setSpindleSpeedRpm(request.spindleSpeedRpm());
-        telemetry.setPowerKw(normalizeScale(request.powerKw(), 2));
-        telemetry.setOutputUnitsPerHour(request.outputUnitsPerHour());
-        telemetry.setSourceType(request.sourceType() != null ? request.sourceType() : TelemetrySourceType.SIMULATOR);
-        telemetry.setRawPayload(request.rawPayload() != null ? new HashMap<>(request.rawPayload()) : new HashMap<>());
-
-        // Structural validation succeeded; VALID certifies ingestion integrity, not healthy machine operation.
-        telemetry.setQualityStatus(TelemetryQualityStatus.VALID);
+        MachineTelemetry telemetry = telemetryNormalizationService.normalize(machine, request);
 
         try {
             MachineTelemetry saved = machineTelemetryRepository.saveAndFlush(telemetry);
@@ -107,10 +90,6 @@ public class TelemetryService {
             .stream()
             .map(TelemetryResponse::from)
             .toList();
-    }
-
-    private BigDecimal normalizeScale(BigDecimal value, int scale) {
-        return value == null ? null : value.setScale(scale, RoundingMode.HALF_UP);
     }
 
     private boolean isUniqueTelemetryViolation(DataIntegrityViolationException ex) {

@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -44,6 +45,10 @@ class TelemetryServiceTest {
 
     @Mock
     private MachineRepository machineRepository;
+
+    @Spy
+    private TelemetryNormalizationService telemetryNormalizationService =
+        new TelemetryNormalizationService(new TelemetryThresholdsProperties());
 
     @InjectMocks
     private TelemetryService telemetryService;
